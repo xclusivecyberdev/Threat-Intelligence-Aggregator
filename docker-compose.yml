@@ -1,0 +1,85 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: threat_intel
+      POSTGRES_USER: threat_intel
+      POSTGRES_PASSWORD: threat_intel_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U threat_intel"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # API Server
+  api:
+    build: .
+    command: python run.py api
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://threat_intel:threat_intel_password@postgres/threat_intel
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    restart: unless-stopped
+
+  # Dashboard
+  dashboard:
+    build: .
+    command: python run.py dashboard
+    ports:
+      - "8050:8050"
+    environment:
+      API_HOST: api
+      API_PORT: 8000
+    depends_on:
+      - api
+    volumes:
+      - .:/app
+    restart: unless-stopped
+
+  # Scheduler
+  scheduler:
+    build: .
+    command: python run.py scheduler
+    environment:
+      DATABASE_URL: postgresql://threat_intel:threat_intel_password@postgres/threat_intel
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
